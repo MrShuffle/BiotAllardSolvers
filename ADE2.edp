@@ -25,7 +25,7 @@ real[int] Dx(nref);
 // =========================================================================
 // Material parameters 
 // =========================================================================
-real E          = 15e10;                     // Young's Modulus
+real E          = 15e9;                     // Young's Modulus
 real nu         = 0.3;                       // Poisson ratio
 real rhos       = 2650;                      // Solid density
 real rhof       = 1000;                      // Fluid density
@@ -38,18 +38,17 @@ real c1ade      = 2.0953315e-06;             // ADE Parameter c1
 real d1ade      = 1.66666364e-06;            // ADE Parameter d1
 
 real rho        = rhos*(1.0-phi) + rhof*phi; // Total density
-real nuk        = eta/rhof;                  // Kinematic viscosity (\eta_k)
 
-// Auxiliary ADE equation factors
-real factor1    = c1ade * formationF / (nuk * d1ade); 
-real factor2    = formationF / (nuk * d1ade); 
+// Auxiliary ADE equation factors: (3.1d) divided by d1
+real factor1 = c1ade*formationF/d1ade;   // c1 F / d1
+real factor2 = formationF/d1ade;         // F / d1
 
-// Artificial coupling parameters 
-real adeV       = 1.0;                      
-real adeP       = 1.0;
-real adeV2      = 1.0;
-real adeP2      = 1.0;
-real scaleP     = 10e10; // Pressure scaling
+// Artificial coupling switches (all equal to one)
+real adeV  = 1.0;
+real adeP  = 1.0;
+real adeV2 = 1.0;
+real adeP2 = 1.0;
+real scaleP     = 1e10; // Pressure scaling
 
 // Lame parameters
 real mu         = E/(2.0*(1.0+nu));
@@ -200,11 +199,11 @@ for (int n = 0; n < nref; n++) {
         real tMid = t + 0.5*dt; 
 
         // Evaluate sources 
-        [sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] = 
-            [0, 0, fvx(tMid), fvy(tMid), fp(tMid), fax(tMid), fay(tMid)];              // Implicit mid point rule
-        //[sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] =
-           // [0, 0, 0.5*(fvx(t)+fvx(t+dt)), 0.5*(fvy(t)+fvy(t+dt)),
-           //     0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))]; // Crank–Nicolson
+        //[sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] = 
+          //  [0, 0, fvx(tMid), fvy(tMid), fp(tMid), fax(tMid), fay(tMid)];              // Implicit mid point rule
+        [sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] =
+            [0, 0, 0.5*(fvx(t)+fvx(t+dt)), 0.5*(fvy(t)+fvy(t+dt)),
+                0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))]; // Crank–Nicolson
         // Solve
         b = vRHS(0, Vh);
         solVec = dPetscA^-1 * b; 
