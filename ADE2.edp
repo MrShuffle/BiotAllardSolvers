@@ -204,7 +204,7 @@ for (int n = 0; n < nref; n++) {
             [0, 0, fvx(tMid), fvy(tMid), fp(tMid), fax(tMid), fay(tMid)];              // Implicit mid point rule
         //[sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] =
            // [0, 0, 0.5*(fvx(t)+fvx(t+dt)), 0.5*(fvy(t)+fvy(t+dt)),
-           //     0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))]; // Crank-Nicholson
+           //     0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))]; // Crank–Nicolson
         // Solve
         b = vRHS(0, Vh);
         solVec = dPetscA^-1 * b; 
