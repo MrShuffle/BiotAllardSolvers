@@ -43,7 +43,7 @@ real rho        = rhos*(1.0-phi) + rhof*phi; // Total density
 real factor1 = c1ade*formationF/d1ade;   // c1 F / d1
 real factor2 = formationF/d1ade;         // F / d1
 
-// Artificial coupling switches (all equal to one)
+// Artificial coupling (all equal to one), set to zero to decouple ADE.
 real adeV  = 1.0;
 real adeP  = 1.0;
 real adeV2 = 1.0;
