@@ -7,7 +7,7 @@ if (mpirank == 0) exec("mkdir -p outputExample2");
 mpiBarrier(mpiCommWorld);
 
 real T   = 0.1;                // Final time
-int nref = 4;                  // Number of refinements
+int nref = 5;                  // Number of refinements
 real h;
 
 // Initialize error arrays
