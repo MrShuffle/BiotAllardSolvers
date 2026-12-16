@@ -12,7 +12,7 @@ macro FESPACE()[P1,P1,P1,P1,P1,P1,P1]// EOM  equal order P1
 //macro FESPACE()[P2,P2,P2,P2,P1,P2,P2]// EOM  Taylor-Hood
 macro FETAG()"P1"// EOM  label used in the output file name
 
-if (mpirank == 0) exec("mkdir -p outputExample1Q");
+if (mpirank == 0) exec("mkdir -p outputExample1");
 mpiBarrier(mpiCommWorld);
 
 real T   = 0.1;                // Final time
