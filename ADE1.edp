@@ -1,61 +1,66 @@
-// Biot Allard ADE N=1: Manufactured solution test case 1
+// =========================================================================
+// Biot-Allard ADE (N_p = 1): manufactured solution, test case 1
+// Errors measured as max over all time levels t_n (n = 1,...,N)
+// =========================================================================
 load "PETSc"
 load "Element_P3"
 load "Element_P4"
+
+// ---------------- Finite element spaces ----------------------
+macro FESPACE()[P1,P1,P1,P1,P1,P1,P1]// EOM  equal order P1
+//macro FESPACE()[P2,P2,P2,P2,P2,P2,P2]// EOM  equal order P2
+//macro FESPACE()[P2,P2,P2,P2,P1,P2,P2]// EOM  Taylor-Hood
+macro FETAG()"P1"// EOM  label used in the output file name
 
 if (mpirank == 0) exec("mkdir -p outputExample1");
 mpiBarrier(mpiCommWorld);
 
 real T   = 0.1;                // Final time
-int nref = 4;                  // Number of refinements 
+int nref = 5;                  // Number of refinements 
+int errmax = 1;                // 1: max error over all time levels, 0: L2 error at final time
 real h;
 
-// Initialize error arrays
-real[int] L2error(nref);  
-real[int] L2errorp(nref); 
-real[int] L2errorv(nref); 
-real[int] L2errora(nref); 
-real[int] gradL2error(nref);
-real[int] EOCL2errorp(nref);
-real[int] EOCL2errorv(nref);
-real[int] EOCL2errora(nref);
-real[int] EOCgradL2error(nref);
-real[int] Dx(nref);            
-EOCL2errorp = 0; EOCL2errorv = 0; EOCL2errora = 0; EOCgradL2error = 0; 
+// Error and rate arrays
+real[int] L2error(nref), L2errorp(nref), L2errorv(nref), L2errora(nref), gradL2error(nref);
+real[int] EOCL2errorp(nref), EOCL2errorv(nref), EOCL2errora(nref), EOCgradL2error(nref);
+real[int] Dx(nref);
+EOCL2errorp = 0; EOCL2errorv = 0; EOCL2errora = 0; EOCgradL2error = 0;
 
 // =========================================================================
-// Material parameters 
+// Material parameters
 // =========================================================================
-real E          = 1.0;                       // Young's Modulus
+real E          = 1.0;                       // Young's modulus
 real nu         = 0.49;                      // Poisson ratio
 real rhos       = 1.0;                       // Solid density
 real rhof       = 1.0;                       // Fluid density
 real phi        = 0.8;                       // Porosity
 real alpha      = 1.0;                       // Biot-Willis parameter
 real c0         = 1.0;                       // Specific storage coefficient
+real formationF = 2.0;                       // Formation factor F (>= 1/phi)
+real c1ade      = 1.0;                       // ADE parameter c1
+real d1ade      = 1.0;                       // ADE parameter d1
 
 real rho        = rhos*(1.0-phi) + rhof*phi; // Total density
 
-// Auxiliary ADE equation factors 
-real factor1    = 1.0; 
-real factor2    = 1.0; 
+// Auxiliary ADE equation factors: (3.1d) divided by d1
+real factor1 = c1ade*formationF/d1ade;       // c1 F / d1
+real factor2 = formationF/d1ade;             // F / d1
 
-// Artificial coupling parameters 
-real adeV       = 1.0;                      
-real adeP       = 1.0;
-real adeV2      = 1.0;
-real adeP2      = 1.0;
-real scaleP     = 1.0;   // Pressure scaling
+// Artificial coupling switches 
+real adeV   = 1.0;
+real adeP   = 1.0;
+real adeV2  = 1.0;
+real adeP2  = 1.0;
+real scaleP = 1.0;                           // Pressure scaling
 
 // Lame parameters
 real mu         = E/(2.0*(1.0+nu));
-real lambdaLame = E*nu/((1.0+nu)*(1.0-2.0*nu)); 
-
+real lambdaLame = E*nu/((1.0+nu)*(1.0-2.0*nu));
 
 macro grad(u) [dx(u), dy(u)]                               // Gradient
 macro Div(u1,u2) (dx(u1) + dy(u2))                         // Divergence
 real sqrt2 = sqrt(2.);
-macro epsilon(u1,u2) [dx(u1),dy(u2),(dy(u1)+dx(u2))/sqrt2] // Strain 
+macro epsilon(u1,u2) [dx(u1),dy(u2),(dy(u1)+dx(u2))/sqrt2] // Strain
 
 macro M(ux,uy,vx,vy,p,ax,ay, wx,wy,w2x,w2y,q,zx,zy) (
       (ux)*(wx) + (uy)*(wy)
@@ -77,96 +82,88 @@ macro K(ux,uy,vx,vy,p,ax,ay, wx,wy,w2x,w2y,q,zx,zy) (
     - scaleP*adeP*(p)*Div(zx,zy)
 ) //
 
-
 // =========================================================================
-// Refinement Loop
+// Refinement loop
 // =========================================================================
 for (int n = 0; n < nref; n++) {
 
-    // Define mesh inside loop due to refinement updates
-    int P   = 4*2^(n);     // Space discretization
-    int N   = 2*2^(n);     // Number of time steps
-    mesh Th = square(P,P); // Mesh
-    real dt = T/N;         // Time step size
-    real t  = 0;           // Initial time
-    h       = 1./P;        // Mesh size
+    int P   = 4*2^n;           // Space discretization
+    int N   = 2*2^n;           // Number of time steps
+    mesh Th = square(P,P);
+    real dt = T/N;
+    real t  = 0;
+    h       = 1./P;
     Dx[n]   = h;
-    cout << "===========================================" << endl;
-    cout << " Refinement step : " << n << " | Time step dt = " << dt << endl;
 
-    
-    //fespace Vh(Th, [P2,P2,P2,P2,P1,P2,P2]);      // Taylor Hood     
-    fespace Vh(Th, [P2,P2,P2,P2,P2,P2,P2]);    // Equal order P2  
-    //fespace Vh(Th, [P1,P1,P1,P1,P1,P1,P1]);    // Equal order P1  
-    fespace Vh3(Th, P4);  
+    if (mpirank == 0) {
+        cout << "===========================================" << endl;
+        cout << " Level " << n << " | P = " << P << " | N = " << N << " | dt = " << dt << endl;
+    }
 
-    Vh3 sol, solv, solgradx, solgrady, solpsi; 
+    fespace Vh(Th, FESPACE);
+    fespace Vh3(Th, P4);
 
-    Vh [uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy], 
+    Vh3 sol, solv, solgradx, solgrady;
+
+    Vh [uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy],
        [wMidx, wMidy, w2Midx, w2Midy, qMid, zMidx, zMidy];
-
-    Vh [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy], 
+    Vh [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy],
        [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy];
+    Vh [sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy];
 
-    Vh [sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy]; 
-
-    // Derivative of exact solution in x- and y-variables
-    func px = pi*cos(pi*x)*sin(pi*y);
-    func py = pi*sin(pi*x)*cos(pi*y);
+    func px   = pi*cos(pi*x)*sin(pi*y);
+    func py   = pi*sin(pi*x)*cos(pi*y);
     func divV = (px+py);
-    func psix = pi*cos(pi*x)*sin(pi*y);
-    func psiy = pi*sin(pi*x)*cos(pi*y);
-    func divPsi = psix+psiy;
 
-    func real fp(real time) 
+    func real fp(real time)
     {
         return scaleP*c0*pi*cos(pi*time)*sin(pi*x)*sin(pi*y)
-            + alpha*pi*cos(pi*time)*divV
-            + adeP2*sin(pi*time)*divV;
+             + alpha*pi*cos(pi*time)*divV
+             + adeP2*sin(pi*time)*divV;
     };
 
-    func real fvx(real time) 
+    func real fvx(real time)
     {
         return -rho*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y)
-               - lambdaLame*(-pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y)) 
-               + 2.0*mu*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) 
+               - lambdaLame*(-pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y))
+               + 2.0*mu*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y)
                - 2.0*mu*(-0.5*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + 0.5*pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y))
                + scaleP*alpha*(sin(pi*time)*px)
                + rhof*adeV2*pi*cos(pi*time)*sin(pi*x)*sin(pi*y);
     };
 
-    func real fvy(real time) 
+    func real fvy(real time)
     {
         return -rho*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y)
-               - lambdaLame*(-pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y)) 
-               + 2.0*mu*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) 
+               - lambdaLame*(-pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y))
+               + 2.0*mu*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y)
                - 2.0*mu*(-0.5*pi^2*sin(pi*time)*sin(pi*x)*sin(pi*y) + 0.5*pi^2*sin(pi*time)*cos(pi*x)*cos(pi*y))
                + scaleP*alpha*(sin(pi*time)*py)
                + rhof*adeV2*pi*cos(pi*time)*sin(pi*x)*sin(pi*y);
     };
 
-    func real fax(real time) 
+    func real fax(real time)
     {
         return factor1*rhof*pi*cos(pi*time)*sin(pi*x)*sin(pi*y)
-            + factor2*rhof*sin(pi*time)*sin(pi*x)*sin(pi*y)
-            + scaleP*adeP*sin(pi*time)*px
-            + rhof*adeV*(-pi)*pi*sin(pi*time)*sin(pi*x)*sin(pi*y);
+             + factor2*rhof*sin(pi*time)*sin(pi*x)*sin(pi*y)
+             + scaleP*adeP*sin(pi*time)*px
+             + rhof*adeV*(-pi)*pi*sin(pi*time)*sin(pi*x)*sin(pi*y);
     };
 
-    func real fay(real time) 
+    func real fay(real time)
     {
         return factor1*rhof*pi*cos(pi*time)*sin(pi*x)*sin(pi*y)
-            + factor2*rhof*sin(pi*time)*sin(pi*x)*sin(pi*y)
-            + scaleP*adeP*sin(pi*time)*py
-            + rhof*adeV*(-pi)*pi*sin(pi*time)*sin(pi*x)*sin(pi*y);
+             + factor2*rhof*sin(pi*time)*sin(pi*x)*sin(pi*y)
+             + scaleP*adeP*sin(pi*time)*py
+             + rhof*adeV*(-pi)*pi*sin(pi*time)*sin(pi*x)*sin(pi*y);
     };
 
-
-    [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy] = 
+    // Initial values
+    [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy] =
         [0, 0, pi*sin(pi*x)*sin(pi*y), pi*sin(pi*x)*sin(pi*y), 0, 0, 0];
 
-    // --- Variational Forms
-    varf vLHS([uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy], 
+    // ---- Variational forms ----
+    varf vLHS([uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy],
               [wMidx, wMidy, w2Midx, w2Midy, qMid, zMidx, zMidy])
         = int2d(Th)(
             (2.0/dt)*M(uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy, wMidx, wMidy, w2Midx, w2Midy, qMid, zMidx, zMidy)
@@ -174,7 +171,7 @@ for (int n = 0; n < nref; n++) {
         )
         + on(1,2,3,4, uMidx=0, uMidy=0, vMidx=0, vMidy=0, pMid=0, aMidx=0, aMidy=0);
 
-    varf vRHS([uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy], 
+    varf vRHS([uMidx, uMidy, vMidx, vMidy, pMid, aMidx, aMidy],
               [wMidx, wMidy, w2Midx, w2Midy, qMid, zMidx, zMidy])
         = int2d(Th)(
             (2.0/dt)*M(uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy, wMidx, wMidy, w2Midx, w2Midy, qMid, zMidx, zMidy)
@@ -182,108 +179,102 @@ for (int n = 0; n < nref; n++) {
         )
         + on(1,2,3,4, uMidx=0, uMidy=0, vMidx=0, vMidy=0, pMid=0, aMidx=0, aMidy=0);
 
-    // Initialize PETSc Matrices
-    matrix A = vLHS(Vh, Vh);  
-    Mat dPetscA(A);                     
+    matrix A = vLHS(Vh, Vh);
+    Mat dPetscA(A);
     set(dPetscA, sparams="-ksp_type preonly -pc_type lu -pc_factor_mat_solver_type mumps");
 
     real[int] b(Vh.ndof);
     real[int] solVec(Vh.ndof);
 
-    // Time-stepping loop
-    for (int step = 1; step <= N; step++) {
-        
-        real tMid = t + 0.5*dt; 
+    // Max error in time
+    real maxG = 0, maxU = 0, maxV = 0, maxP = 0, maxA = 0;
 
-        // Evaluate sources 
-        //[sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] = 
-        //    [0, 0, fvx(tMid), fvy(tMid), fp(tMid), fax(tMid), fay(tMid)];              // Implicit mid point rule
+    // ---- Time stepping ----
+    for (int step = 1; step <= N; step++) {
+
+        // Crank-Nicolson (Gauss-Lobatto, k = 1)
         [sUmidx, sUmidy, sVmidx, sVmidy, sPmid, sAmidx, sAmidy] =
             [0, 0, 0.5*(fvx(t)+fvx(t+dt)), 0.5*(fvy(t)+fvy(t+dt)),
-                0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))]; // Crank-Nicholson
-        // Solve
-        b = vRHS(0, Vh);
-        solVec = dPetscA^-1 * b; 
-        uMidx[] = solVec; 
-        
-        [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy] = 
-        [
-            2.0*uMidx - uOldx,
-            2.0*uMidy - uOldy,
-            2.0*vMidx - vOldx,
-            2.0*vMidy - vOldy,
-            2.0*pMid  - pOld,
-            2.0*aMidx - aOldx,
-            2.0*aMidy - aOldy
-        ];
+                   0.5*(fp(t)+fp(t+dt)), 0.5*(fax(t)+fax(t+dt)), 0.5*(fay(t)+fay(t+dt))];
 
-        t = t + dt; 
-        
-        [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy] = [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy];
+        b = vRHS(0, Vh);
+        solVec = dPetscA^-1 * b;
+        uMidx[] = solVec;
+
+        [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy] =
+            [2.0*uMidx - uOldx, 2.0*uMidy - uOldy,
+             2.0*vMidx - vOldx, 2.0*vMidy - vOldy,
+             2.0*pMid  - pOld,
+             2.0*aMidx - aOldx, 2.0*aMidy - aOldy];
+
+        t = t + dt;
+
+        // Errors at t_n
+        solgradx = pi*sin(pi*t)*cos(pi*x)*sin(pi*y);
+        solgrady = pi*sin(pi*t)*sin(pi*x)*cos(pi*y);
+        sol      = sin(pi*t)*sin(pi*x)*sin(pi*y);
+        solv     = pi*cos(pi*t)*sin(pi*x)*sin(pi*y);
+
+        real eG = sqrt(int2d(Th)( (dx(uNewx) - solgradx)^2 + (dy(uNewx) - solgrady)^2
+                                + (dx(uNewy) - solgradx)^2 + (dy(uNewy) - solgrady)^2 ));
+        real eU = sqrt(int2d(Th)((uNewx - sol)^2 + (uNewy - sol)^2));
+        real eP = sqrt(int2d(Th)((pNew - sol)^2));
+        real eV = sqrt(int2d(Th)((vNewx - solv)^2 + (vNewy - solv)^2));
+        real eA = sqrt(int2d(Th)((aNewx - sol)^2 + (aNewy - sol)^2));
+
+        // Update max error
+        if (errmax == 1) {
+            maxG = max(maxG, eG);
+            maxU = max(maxU, eU);
+            maxV = max(maxV, eV);
+            maxP = max(maxP, eP);
+            maxA = max(maxA, eA);
+        } else {
+            maxG = eG; maxU = eU; maxV = eV; maxP = eP; maxA = eA;
+        }
+
+        [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy] =
+            [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy];
     }
 
-    func psittt = sin(pi*x)*sin(pi*y);
-    func solt   = sin(pi*t)*sin(pi*x)*sin(pi*y);
-    func solx   = pi*sin(pi*t)*cos(pi*x)*sin(pi*y);
-    func soly   = pi*sin(pi*t)*sin(pi*x)*cos(pi*y);
-    func soltv  = pi*cos(pi*t)*sin(pi*x)*sin(pi*y);
-    
-    solgradx = solx;
-    solgrady = soly;
-    sol      = solt;
-    solv     = soltv;
-    solpsi   = psittt;
+    gradL2error[n] = maxG;
+    L2error[n]     = maxU;
+    L2errorv[n]    = maxV;
+    L2errorp[n]    = maxP;
+    L2errora[n]    = maxA;
 
-    gradL2error[n] = sqrt(int2d(Th)( (dx(uNewx) - solgradx)^2 + (dy(uNewx) - solgrady)^2 + (dx(uNewy) - solgradx)^2 + (dy(uNewy) - solgrady)^2 ));
-    cout << " L2error grad displacement " << n << " = " << gradL2error[n] << endl ;
-    
-    L2error[n]  = sqrt(int2d(Th)((uNewx - sol)^2 + (uNewy - sol)^2));
-    L2errorp[n] = sqrt(int2d(Th)((pNew - sol)^2));
-    L2errorv[n] = sqrt(int2d(Th)((vNewx - solv)^2 + (vNewy - solv)^2));
-    L2errora[n] = sqrt(int2d(Th)((aNewx - sol)^2 + (aNewy - sol)^2));
-
-};
+    if (mpirank == 0)
+        cout << " max error: grad u " << maxG << " | v " << maxV
+             << " | p " << maxP << " | Psi " << maxA << endl;
+}
 
 // =========================================================================
-// Errors, Convergence Rates & Output
+// Convergence rates and output
 // =========================================================================
-cout << "\n--- Final Global Summary ---" << endl;
-cout << " L2error displacement       = " << L2error << endl ;
-cout << " L2error grad displacement  = " << gradL2error  << endl ;
-cout << " L2error velocity           = " << L2errorv  << endl ;
-cout << " L2error pressure           = " << L2errorp  << endl ;
-cout << " L2error ADE                = " << L2errora  << endl ;
-
 for (int n = 1; n < nref; n++) {
-    cout << " Convergence rate displacement      = " << log(L2error[n-1]/L2error[n])/log(Dx[n-1]/Dx[n]) << endl ;
-}
-for (int n = 1; n < nref; n++) {
-    cout << " Convergence rate grad displacement = " << log(gradL2error[n-1]/gradL2error[n])/log(Dx[n-1]/Dx[n]) << endl ;
-    EOCgradL2error[n] = log(gradL2error[n-1]/gradL2error[n])/log(Dx[n-1]/Dx[n]);
-}
-for (int n = 1; n < nref; n++) {
-    cout << " Convergence rate velocity          = " << log(L2errorv[n-1]/L2errorv[n])/log(Dx[n-1]/Dx[n]) << endl ;
-    EOCL2errorv[n] = log(L2errorv[n-1]/L2errorv[n])/log(Dx[n-1]/Dx[n]);
-}
-for (int n = 1; n < nref; n++) {
-    cout << " Convergence rate pressure          = " << log(L2errorp[n-1]/L2errorp[n])/log(Dx[n-1]/Dx[n]) << endl ;
-    EOCL2errorp[n] = log(L2errorp[n-1]/L2errorp[n])/log(Dx[n-1]/Dx[n]);
-}
-for (int n = 1; n < nref; n++) {
-    cout << " Convergence rate ADE               = " << log(L2errora[n-1]/L2errora[n])/log(Dx[n-1]/Dx[n]) << endl ;
-    EOCL2errora[n] = log(L2errora[n-1]/L2errora[n])/log(Dx[n-1]/Dx[n]);
+    real r = log(Dx[n-1]/Dx[n]);
+    EOCgradL2error[n] = log(gradL2error[n-1]/gradL2error[n])/r;
+    EOCL2errorv[n]    = log(L2errorv[n-1]/L2errorv[n])/r;
+    EOCL2errorp[n]    = log(L2errorp[n-1]/L2errorp[n])/r;
+    EOCL2errora[n]    = log(L2errora[n-1]/L2errora[n])/r;
 }
 
-// Generate dat file for plots/records
-ofstream file("outputExample1/Conv"+ nref + "_Time_"+ T  + ".dat");
-file << "gradL2\t L2Velo\t L2Pres\t L2ade" << endl;
-for (int i = 0; i < nref; ++i) {
-    file << gradL2error[i] << " & " << "\t" 
-         << EOCgradL2error[i] << " & " << "\t" 
-         << L2errorv[i] << " & " << "\t" 
-         << EOCL2errorv[i]  << " & " << "\t" 
-         << L2errorp[i]  << " & " << "\t" 
-         << EOCL2errorp[i] << " & "  << "\t" 
-         << L2errora[i] << " & " << "\t" 
-         << EOCL2errora[i] << "\n";
+if (mpirank == 0) {
+    cout << "\n--- Summary test case 1 (" << FETAG << ", max error in time) ---" << endl;
+    for (int n = 0; n < nref; n++)
+        cout << " h = " << Dx[n]
+             << " | EOC grad u " << EOCgradL2error[n]
+             << " | v " << EOCL2errorv[n]
+             << " | p " << EOCL2errorp[n]
+             << " | Psi " << EOCL2errora[n] << endl;
+
+    ofstream file("outputExample1/testcase1_" + FETAG + "_nref" + nref + ".dat");
+    file.precision(5); // Remove to include more digits
+    file << "% gradL2 & EOC & L2Velo & EOC & L2Pres & EOC & L2ade & EOC" << endl;
+    for (int i = 0; i < nref; ++i) {
+        file << gradL2error[i] << " & " << EOCgradL2error[i] << " & "
+             << L2errorv[i]    << " & " << EOCL2errorv[i]    << " & "
+             << L2errorp[i]    << " & " << EOCL2errorp[i]    << " & "
+             << L2errora[i]    << " & " << EOCL2errora[i]    << " \\\\" << endl;
+    }
 }
