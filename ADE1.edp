@@ -7,16 +7,17 @@ load "Element_P3"
 load "Element_P4"
 
 // ---------------- Finite element spaces ----------------------
-//macro FESPACE()[P1,P1,P1,P1,P1,P1,P1]// EOM  equal order P1
+macro FESPACE()[P1,P1,P1,P1,P1,P1,P1]// EOM  equal order P1
 //macro FESPACE()[P2,P2,P2,P2,P2,P2,P2]// EOM  equal order P2
-macro FESPACE()[P2,P2,P2,P2,P1,P2,P2]// EOM  Taylor-Hood
-macro FETAG()"TH"// EOM  label used in the output file name
+//macro FESPACE()[P2,P2,P2,P2,P1,P2,P2]// EOM  Taylor-Hood
+macro FETAG()"P1"// EOM  label used in the output file name
 
-if (mpirank == 0) exec("mkdir -p outputExample1");
+if (mpirank == 0) exec("mkdir -p outputExample1Q");
 mpiBarrier(mpiCommWorld);
 
 real T   = 0.1;                // Final time
 int nref = 5;                  // Number of refinements 
+int errmax = 1;                // 1: max error over all time levels, 0: L2 error at final time
 real h;
 
 // Error and rate arrays
@@ -220,12 +221,17 @@ for (int n = 0; n < nref; n++) {
         real eP = sqrt(int2d(Th)((pNew - sol)^2));
         real eV = sqrt(int2d(Th)((vNewx - solv)^2 + (vNewy - solv)^2));
         real eA = sqrt(int2d(Th)((aNewx - sol)^2 + (aNewy - sol)^2));
+
         // Update max error
-        maxG = max(maxG, eG);
-        maxU = max(maxU, eU);
-        maxV = max(maxV, eV);
-        maxP = max(maxP, eP);
-        maxA = max(maxA, eA);
+        if (errmax == 1) {
+            maxG = max(maxG, eG);
+            maxU = max(maxU, eU);
+            maxV = max(maxV, eV);
+            maxP = max(maxP, eP);
+            maxA = max(maxA, eA);
+        } else {
+            maxG = eG; maxU = eU; maxV = eV; maxP = eP; maxA = eA;
+        }
 
         [uOldx, uOldy, vOldx, vOldy, pOld, aOldx, aOldy] =
             [uNewx, uNewy, vNewx, vNewy, pNew, aNewx, aNewy];
